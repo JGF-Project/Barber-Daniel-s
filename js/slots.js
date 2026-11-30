@@ -97,5 +97,30 @@ function diaTotalmenteBloqueado(abre, fecha, bloqueios) {
   return cursor >= fecha;
 }
 
+/**
+ * Expediente de um barbeiro num dia: o horário semanal, trocado pelo "horário
+ * especial" do período quando houver (ex.: 20 a 31/12, das 8h às 20h). É o
+ * espelho EXATO da função horario_do_dia() do banco — se mudar uma, mude a outra
+ * (o servidor é quem valida o agendamento; a tela só oferece o que ele aceita).
+ *
+ * semanal: linha de horarios_funcionamento daquele dia da semana (ou undefined)
+ * especiais: linhas de horarios_especiais { barbeiro_id|null, data_inicio, data_fim, abre, fecha, inclui_fechados, criado_em }
+ * ymd: "2026-12-22". Devolve { abre, fecha, fechado } ou null se o barbeiro não tem linha pro dia.
+ */
+function horarioDoDia(semanal, especiais, barbeiroId, ymd) {
+  if (!semanal) return null;
+  // Período só desse barbeiro vence o geral; entre iguais, o criado por último.
+  const esp = (especiais || [])
+    .filter((e) => e.data_inicio <= ymd && ymd <= e.data_fim && (!e.barbeiro_id || e.barbeiro_id === barbeiroId))
+    .sort((a, b) => (!a.barbeiro_id) - (!b.barbeiro_id) || Date.parse(b.criado_em) - Date.parse(a.criado_em))[0];
+  if (!esp) return semanal;
+  const abreNoDia = !semanal.fechado || esp.inclui_fechados;
+  return {
+    abre: abreNoDia ? esp.abre : semanal.abre,
+    fecha: abreNoDia ? esp.fecha : semanal.fecha,
+    fechado: esp.inclui_fechados ? false : semanal.fechado,
+  };
+}
+
 /* Exporta para o teste em Node; no browser `module` não existe e isso é ignorado. */
-if (typeof module !== 'undefined') module.exports = { calcularSlotsLivres, diaTotalmenteBloqueado };
+if (typeof module !== 'undefined') module.exports = { calcularSlotsLivres, diaTotalmenteBloqueado, horarioDoDia };

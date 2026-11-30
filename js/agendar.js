@@ -25,6 +25,7 @@ const Estado = {
   barbeiros: [],
   servicos: [],
   horariosPorBarbeiro: {},      // { barbeiroId: { dia_semana: {abre, fecha, fechado} } }
+  horariosEspeciais: [],        // períodos com horário diferente do semanal (tabela horarios_especiais)
   bloqueiosPorBarbeiro: {},     // { barbeiroId: [{inicio, fim} em ms] } — ausências/férias
   barbeiroEscolhido: null,
   semPreferencia: false,        // true = "qualquer barbeiro disponível"
@@ -641,19 +642,26 @@ const Agendamento = {
   async carregarHorarios() {
     Estado.horariosPorBarbeiro = {};
     Estado.bloqueiosPorBarbeiro = {};
+    Estado.horariosEspeciais = [];
     const ids = this.barbeiroIds();
     if (!ids.length) return;
 
-    const [horarios, bloqueios] = await Promise.all([
+    const [horarios, bloqueios, especiais] = await Promise.all([
       sb.from('horarios_funcionamento').select('*').in('barbeiro_id', ids),
       // Via RPC (não a tabela direta): devolve só as janelas, sem o "motivo"
       // da ausência, que é anotação interna do barbeiro e não é da conta do cliente.
       sb.rpc('bloqueios_publicos', { p_barbeiros: ids }),
+      // Horários especiais por período (ex.: 20 a 31/12, 8h–20h): trocam o semanal nesses dias
+      sb.from('horarios_especiais')
+        .select('barbeiro_id, data_inicio, data_fim, abre, fecha, inclui_fechados, criado_em')
+        .eq('barbearia_id', BARBEARIA_ID)
+        .gte('data_fim', partesNoFuso(new Date()).ymd),
     ]);
 
     (horarios.data || []).forEach((h) => {
       (Estado.horariosPorBarbeiro[h.barbeiro_id] ??= {})[h.dia_semana] = h;
     });
+    Estado.horariosEspeciais = especiais.data || [];
     // guarda em ms para comparar rápido no calendário (férias/ausências que cobrem o dia todo)
     (bloqueios.data || []).forEach((b) => {
       (Estado.bloqueiosPorBarbeiro[b.barbeiro_id] ??= []).push({
@@ -672,7 +680,7 @@ const Agendamento = {
     if (planoSelecionado() && (diaSemana === 0 || diaSemana === 6 || ymd > sabadoDaSemanaYmd())) return false;
 
     return this.barbeiroIds().some((id) => {
-      const config = (Estado.horariosPorBarbeiro[id] || {})[diaSemana];
+      const config = horarioDoDia((Estado.horariosPorBarbeiro[id] || {})[diaSemana], Estado.horariosEspeciais, id, ymd);
       if (!config || config.fechado || !config.abre || !config.fecha) return false;
       const abre = new Date(`${ymd}T${config.abre}${OFFSET}`).getTime();
       const fecha = new Date(`${ymd}T${config.fecha}${OFFSET}`).getTime();
@@ -817,7 +825,7 @@ const Agendamento = {
     // Cada barbeiro entra como candidato com seu próprio expediente + ocupações do dia
     const candidatos = ids
       .map((id, i) => {
-        const config = (Estado.horariosPorBarbeiro[id] || {})[diaSemana];
+        const config = horarioDoDia((Estado.horariosPorBarbeiro[id] || {})[diaSemana], Estado.horariosEspeciais, id, ymd);
         if (!config || config.fechado || !config.abre || !config.fecha) return null;
         return {
           abre: new Date(`${ymd}T${config.abre}${OFFSET}`).getTime(),

@@ -27,7 +27,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Poppins:wght@300;400;500;600&display=swap" rel="stylesheet">
 
   <link rel="stylesheet" href="style.css?v=5">
-  <link rel="stylesheet" href="app.css?v=37">
+  <link rel="stylesheet" href="app.css?v=38">
 </head>
 
 <body class="pagina-app pagina-admin">
@@ -297,6 +297,44 @@
 
       <!-- ===== HORÁRIOS DE FUNCIONAMENTO ===== -->
       <section class="painel" id="painel-horarios" role="tabpanel" aria-labelledby="aba-horarios" hidden>
+        <!-- Horário especial por período: troca o semanal só nas datas escolhidas -->
+        <p class="app-aviso-passo"><strong>Horário especial por período</strong> — ex.: de 20 a 31/12 abrir às 8h e fechar às 20h. Vale só nessas datas e some quando você remove; fora delas continua o horário normal abaixo. Se dois períodos se cruzam, vale o mais recente.</p>
+        <details class="novo-servico vidro">
+          <summary>+ Novo horário especial</summary>
+          <form class="formulario" id="form-horario-especial">
+            <div class="especial-linha">
+              <div class="formulario__campo">
+                <label for="especial-inicio">De (dia)</label>
+                <input type="date" id="especial-inicio" required>
+              </div>
+              <div class="formulario__campo">
+                <label for="especial-fim">Até (dia)</label>
+                <input type="date" id="especial-fim" required>
+              </div>
+            </div>
+            <div class="especial-linha">
+              <div class="formulario__campo">
+                <label for="especial-abre">Abre às</label>
+                <input type="time" id="especial-abre" value="08:00" required>
+              </div>
+              <div class="formulario__campo">
+                <label for="especial-fecha">Fecha às</label>
+                <input type="time" id="especial-fecha" value="20:00" required>
+              </div>
+            </div>
+            <div class="formulario__campo formulario__campo--seletor">
+              <label for="especial-barbeiro">Para quem</label>
+              <select id="especial-barbeiro"></select>
+            </div>
+            <label class="alternador alternador--quebra">
+              <input type="checkbox" id="especial-inclui-fechados">
+              <span>Abrir também nos dias que normalmente são fechados (ex.: domingo)</span>
+            </label>
+            <button class="botao botao--primario" type="submit">Criar horário especial</button>
+          </form>
+        </details>
+        <div id="lista-especiais" aria-live="polite"></div>
+
         <p class="app-aviso-passo">Escolha o barbeiro e defina o horário de cada dia. Dias marcados como fechados não aparecem para os clientes.</p>
         <div class="formulario__campo formulario__campo--seletor">
           <label for="horarios-barbeiro">Barbeiro</label>
@@ -559,7 +597,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="js/supabase.js?v=5"></script>
-  <script src="js/slots.js?v=5"></script>
-  <script src="js/admin.js?v=47"></script>
+  <script src="js/slots.js?v=6"></script>
+  <script src="js/admin.js?v=48"></script>
 </body>
 </html>

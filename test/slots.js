@@ -220,4 +220,38 @@ teste('qualquer buraco entre ausências mantém o dia aberto', () => {
   assert.ok(!diaTotalmenteBloqueado(h('10:00'), h('20:00'), []));
 });
 
+// --- Horário especial por período (espelha horario_do_dia() do banco) ---
+const { horarioDoDia } = require('../js/slots.js');
+const SEM = { abre: '10:00:00', fecha: '20:00:00', fechado: false };
+const FECHADO = { abre: null, fecha: null, fechado: true };
+const esp = (o) => ({ barbeiro_id: null, data_inicio: '2026-12-20', data_fim: '2026-12-31', abre: '08:00:00', fecha: '20:00:00', inclui_fechados: false, criado_em: '2026-11-30T10:00:00+00:00', ...o });
+teste('sem período especial vale o horário semanal', () => {
+  assert.strictEqual(horarioDoDia(SEM, [], 'b1', '2026-12-22'), SEM);
+  assert.strictEqual(horarioDoDia(undefined, [esp({})], 'b1', '2026-12-22'), null);
+});
+teste('dentro do período (inclusive nas pontas) troca; fora dele não', () => {
+  const e = [esp({})];
+  for (const dia of ['2026-12-20', '2026-12-25', '2026-12-31']) assert.deepStrictEqual(horarioDoDia(SEM, e, 'b1', dia), { abre: '08:00:00', fecha: '20:00:00', fechado: false });
+  for (const dia of ['2026-12-19', '2027-01-01']) assert.strictEqual(horarioDoDia(SEM, e, 'b1', dia), SEM);
+});
+teste('dia fechado continua fechado, salvo se o período abrir os dias fechados', () => {
+  assert.strictEqual(horarioDoDia(FECHADO, [esp({})], 'b1', '2026-12-20').fechado, true);
+  assert.deepStrictEqual(horarioDoDia(FECHADO, [esp({ inclui_fechados: true })], 'b1', '2026-12-20'), { abre: '08:00:00', fecha: '20:00:00', fechado: false });
+});
+teste('período só de um barbeiro não afeta os outros; o dele vence o geral', () => {
+  const e = [esp({ barbeiro_id: 'b1', abre: '12:00:00', fecha: '16:00:00', criado_em: '2026-11-01T00:00:00+00:00' }), esp({})];
+  assert.strictEqual(horarioDoDia(SEM, e, 'b1', '2026-12-22').abre, '12:00:00');
+  assert.strictEqual(horarioDoDia(SEM, e, 'b2', '2026-12-22').abre, '08:00:00');
+  assert.strictEqual(horarioDoDia(SEM, [esp({ barbeiro_id: 'b1' })], 'b2', '2026-12-22'), SEM);
+});
+teste('dois períodos gerais no mesmo dia: vale o mais recente', () => {
+  const e = [esp({ abre: '07:00:00', criado_em: '2026-11-30T10:00:00+00:00' }), esp({ abre: '09:00:00', criado_em: '2026-11-30T11:00:00+00:00' })];
+  assert.strictEqual(horarioDoDia(SEM, e, 'b1', '2026-12-22').abre, '09:00:00');
+});
+teste('horário do período alimenta os horários livres (8h abre, 19:40 já não cabe)', () => {
+  const esp8 = horarioDoDia(SEM, [esp({})], 'b1', '2026-12-22');
+  const r = slots({ abre: esp8.abre.slice(0, 5), fecha: esp8.fecha.slice(0, 5) });
+  assert.ok(r.includes('08:00') && r.includes('19:30') && !r.includes('20:00'), `Veio: ${r.join(', ')}`);
+});
+
 console.log(`\n${passou} de ${passou + (process.exitCode ? 1 : 0)} passaram\n`);

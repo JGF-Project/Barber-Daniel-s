@@ -2730,3 +2730,25 @@ input[type="datetime-local"] {
 .historico__item .etiqueta-status {
   flex-shrink: 0;
 }
+
+/* Horário especial por período (painel > Horários) */
+.especial-linha {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr));
+  gap: var(--espaco-2);
+}
+
+.especial-linha input {
+  width: 100%;
+  min-width: 0;
+}
+
+.alternador--quebra {
+  white-space: normal;
+  align-items: flex-start;
+}
+
+.alternador--quebra input {
+  flex: none;
+  margin-top: 0.125rem;
+}

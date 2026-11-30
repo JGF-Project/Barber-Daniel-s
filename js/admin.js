@@ -569,7 +569,8 @@ const Agenda = {
         .gte('inicio', inicioDia.toISOString())
         .lt('inicio', fimDia.toISOString())
         .order('inicio', { ascending: true }),
-      sb.from('horarios_funcionamento').select('*').eq('barbeiro_id', barbeiroId).eq('dia_semana', diaSemana).maybeSingle(),
+      // Expediente do dia: o semanal, ou o horário especial do período (ex.: 20 a 31/12)
+      sb.rpc('horario_do_dia', { p_barbeiro: barbeiroId, p_dia: this.dia }).then(({ data, error }) => ({ data: data?.[0] || null, error })),
       sb.from('bloqueios').select('id, inicio, fim, motivo')
         .eq('barbeiro_id', barbeiroId)
         .lt('inicio', fimDia.toISOString())
@@ -731,12 +732,21 @@ const Agenda = {
    * nela, e cruza pra faixa seguinte se invade ela — sem precisar mais do
    * aviso "Ocupado até", a própria régua já mostra isso. */
   montarLinhaDoTempo(agendamentos, horario, bloqueios = [], almoco = null) {
-    if (!horario || horario.fechado || !horario.abre || !horario.fecha) {
+    const aberto = horario && !horario.fechado && horario.abre && horario.fecha;
+    if (!aberto && !agendamentos.length) {
       return '<p class="app-aviso-passo">O barbeiro não atende neste dia.</p>';
     }
 
-    const abre = new Date(`${this.dia}T${horario.abre}${OFFSET}`).getTime();
-    const fecha = new Date(`${this.dia}T${horario.fecha}${OFFSET}`).getTime();
+    let abre = aberto ? new Date(`${this.dia}T${horario.abre}${OFFSET}`).getTime() : Infinity;
+    let fecha = aberto ? new Date(`${this.dia}T${horario.fecha}${OFFSET}`).getTime() : -Infinity;
+    // Agendamento fora do expediente do dia (ex.: marcado às 8h num horário especial que
+    // o Daniel removeu depois, ou num dia que voltou a ser fechado) continua na tela:
+    // a linha do tempo cresce pra cobri-lo em vez de escondê-lo.
+    for (const a of agendamentos) {
+      const horaCheia = Math.floor((new Date(a.inicio).getTime() - 3 * 3600000) / 3600000) * 3600000 + 3 * 3600000;
+      abre = Math.min(abre, horaCheia);
+      fecha = Math.max(fecha, new Date(a.fim).getTime());
+    }
     // Atendimentos, horários fechados e o almoço dividem a mesma linha do tempo, na ordem do relógio.
     const eventos = [
       ...agendamentos.map((a) => ({ agendamento: a, inicio: new Date(a.inicio).getTime(), fim: new Date(a.fim).getTime() })),
@@ -1441,6 +1451,7 @@ const Barbeiros = {
     // Os seletores das abas Agenda, Horários, Relatórios e Ausências refletem a lista atual
     Agenda.popularSeletor(data);
     Horarios.popularSeletor(data);
+    HorariosEspeciais.popularSeletor(data);
     Relatorios.popularSeletor(data);
     Ausencias.popularSeletor(data);
   },
@@ -1663,6 +1674,127 @@ const Horarios = {
     botao.classList.remove('carregando');
     botao.disabled = false;
     if (!houveErro) feedback('Horários e almoço salvos com sucesso.');
+  },
+};
+
+/* ============================================================
+   HORÁRIO ESPECIAL POR PERÍODO (ex.: 20 a 31/12, das 8h às 20h)
+   Troca o horário semanal só nas datas escolhidas; remover a linha volta
+   tudo ao normal. O servidor lê isso em horario_do_dia() (ver o banco).
+============================================================ */
+const HorariosEspeciais = {
+  barbeiros: [],
+
+  init() {
+    $('#form-horario-especial').addEventListener('submit', (e) => this.adicionar(e));
+  },
+
+  popularSeletor(barbeiros) {
+    this.barbeiros = barbeiros || [];
+    $('#especial-barbeiro').innerHTML = '<option value="">Todos os barbeiros</option>'
+      + this.barbeiros.map((b) => `<option value="${b.id}">${escaparHtml(b.nome)}</option>`).join('');
+    this.carregar();
+  },
+
+  dmy: (ymd) => ymd.split('-').reverse().join('/'),
+
+  async carregar() {
+    const area = $('#lista-especiais');
+    const hoje = partesNoFuso(new Date()).ymd;
+    const { data, error } = await sb.from('horarios_especiais').select('*')
+      .eq('barbearia_id', BARBEARIA_ID).gte('data_fim', hoje).order('data_inicio');
+    if (error) { area.innerHTML = '<p class="app-erro">Erro ao carregar os horários especiais.</p>'; return; }
+    this.itens = data;
+    if (!data.length) { area.innerHTML = '<p class="app-aviso-passo">Nenhum horário especial ativo ou agendado.</p>'; return; }
+
+    area.innerHTML = data.map((e) => {
+      const quem = e.barbeiro_id ? (this.barbeiros.find((b) => b.id === e.barbeiro_id)?.nome || 'Barbeiro') : 'Todos os barbeiros';
+      const agora = e.data_inicio <= hoje ? ' · <strong>em vigor</strong>' : '';
+      return `
+      <article class="cartao-agendamento vidro" data-id="${e.id}">
+        <div class="cartao-agendamento__info">
+          <strong>${this.dmy(e.data_inicio)}${e.data_fim !== e.data_inicio ? ` a ${this.dmy(e.data_fim)}` : ''} · ${e.abre.slice(0, 5)} às ${e.fecha.slice(0, 5)}${agora}</strong>
+          <span>${escaparHtml(quem)}${e.inclui_fechados ? ' · abre também nos dias fechados' : ''}</span>
+        </div>
+        <div class="cartao-agendamento__acoes">
+          <button class="botao botao--fantasma botao--pequeno acao-remover-especial" type="button">Remover</button>
+        </div>
+      </article>`;
+    }).join('');
+
+    $$('.acao-remover-especial', area).forEach((btn) =>
+      btn.addEventListener('click', () => this.remover(btn.closest('[data-id]').dataset.id)));
+  },
+
+  /** Agendamentos confirmados no período (do barbeiro, ou de todos) que `foraDe` considera fora do horário. */
+  async contarFora(ini, fim, barbeiroId, foraDe) {
+    let q = sb.from('agendamentos').select('inicio, fim, barbeiro_id')
+      .eq('barbearia_id', BARBEARIA_ID).eq('status', 'confirmado')
+      .gte('inicio', new Date(`${ini}T00:00:00${OFFSET}`).toISOString())
+      .lt('inicio', new Date(new Date(`${fim}T00:00:00${OFFSET}`).getTime() + 86400000).toISOString());
+    if (barbeiroId) q = q.eq('barbeiro_id', barbeiroId);
+    const { data } = await q;
+    return (data || []).filter(foraDe).length;
+  },
+
+  async adicionar(evento) {
+    evento.preventDefault();
+    const ini = $('#especial-inicio').value;
+    const fim = $('#especial-fim').value;
+    const abre = $('#especial-abre').value;
+    const fecha = $('#especial-fecha').value;
+    const barbeiroId = $('#especial-barbeiro').value || null;
+    if (!ini || !fim || !abre || !fecha) return feedback('Preencha as datas e os horários.', 'erro');
+    if (fim < ini) return feedback('A data final não pode ser antes da inicial.', 'erro');
+    if (fim < partesNoFuso(new Date()).ymd) return feedback('Esse período já passou.', 'erro');
+    if (abre >= fecha) return feedback('A abertura deve ser antes do fechamento.', 'erro');
+
+    // Encurtar o horário com gente já marcada fora dele: avisa antes (eles continuam valendo).
+    const fora = await this.contarFora(ini, fim, barbeiroId, (a) => formatarHora(a.inicio) < abre || formatarHora(a.fim) > fecha);
+    if (fora) {
+      const ok = await confirmar({
+        titulo: 'Agendamentos fora do novo horário',
+        texto: `${fora} agendamento${fora > 1 ? 's' : ''} já marcado${fora > 1 ? 's' : ''} nesse período fica${fora > 1 ? 'm' : ''} fora do horário novo (continua${fora > 1 ? 'm' : ''} valendo). Criar mesmo assim?`,
+        confirmarLabel: 'Sim, criar',
+      });
+      if (!ok) return;
+    }
+
+    const { error } = await sb.from('horarios_especiais').insert({
+      barbearia_id: BARBEARIA_ID, barbeiro_id: barbeiroId, data_inicio: ini, data_fim: fim, abre, fecha,
+      inclui_fechados: $('#especial-inclui-fechados').checked,
+    });
+    if (error) return feedback('Não foi possível criar o horário especial.', 'erro');
+
+    evento.target.reset();
+    evento.target.closest('details').open = false;
+    feedback(`Horário especial criado: ${this.dmy(ini)} a ${this.dmy(fim)}, das ${abre} às ${fecha}.`);
+    this.carregar();
+  },
+
+  async remover(id) {
+    const e = (this.itens || []).find((x) => x.id === id);
+    if (!e) return;
+    // Voltando ao horário normal, quem já marcou fora dele continua marcado: avisa quantos são.
+    const { data: semanais } = await sb.from('horarios_funcionamento')
+      .select('barbeiro_id, dia_semana, abre, fecha, fechado').eq('barbearia_id', BARBEARIA_ID);
+    const normal = (a) => (semanais || []).find((h) => h.barbeiro_id === a.barbeiro_id && h.dia_semana === partesNoFuso(new Date(a.inicio)).diaSemana);
+    const fora = await this.contarFora(e.data_inicio, e.data_fim, e.barbeiro_id, (a) => {
+      const h = normal(a);
+      return !h || h.fechado || formatarHora(a.inicio) < h.abre.slice(0, 5) || formatarHora(a.fim) > h.fecha.slice(0, 5);
+    });
+    const ok = await confirmar({
+      titulo: 'Remover horário especial?',
+      texto: 'Nesse período o horário volta ao normal.' + (fora
+        ? ` Atenção: ${fora} agendamento${fora > 1 ? 's' : ''} já marcado${fora > 1 ? 's' : ''} fica${fora > 1 ? 'm' : ''} fora do horário normal — continua${fora > 1 ? 'm' : ''} valendo e aparece${fora > 1 ? 'm' : ''} na agenda.`
+        : ''),
+      confirmarLabel: 'Sim, remover',
+    });
+    if (!ok) return;
+    const { error } = await sb.from('horarios_especiais').delete().eq('id', id);
+    if (error) return feedback('Não foi possível remover.', 'erro');
+    feedback('Horário especial removido. O horário voltou ao normal nesse período.');
+    this.carregar();
   },
 };
 
@@ -2343,11 +2475,10 @@ const PASSO_MINUTOS_ADMIN = 30;   // mesma grade base da tela do cliente
 
 /** Expediente e ocupações (almoço, bloqueios, agendamentos) do barbeiro no dia, em ms; null se fechado. */
 async function agendaDoDia(barbeiroId, ymd) {
-  const diaSemana = new Date(`${ymd}T12:00:00Z`).getUTCDay();
   const [ocupadosRes, horarioRes] = await Promise.all([
     sb.rpc('horarios_ocupados', { dia: ymd, barbeiro: barbeiroId }),
-    sb.from('horarios_funcionamento').select('abre, fecha, fechado')
-      .eq('barbeiro_id', barbeiroId).eq('dia_semana', diaSemana).maybeSingle(),
+    // Expediente do dia: o semanal, ou o horário especial do período (ex.: 20 a 31/12)
+    sb.rpc('horario_do_dia', { p_barbeiro: barbeiroId, p_dia: ymd }).then(({ data, error }) => ({ data: data?.[0] || null, error })),
   ]);
 
   const h = horarioRes.data;
@@ -2961,6 +3092,7 @@ document.addEventListener('DOMContentLoaded', () => {
   Assinantes.init();
   Barbeiros.init();
   Horarios.init();
+  HorariosEspeciais.init();
   Ausencias.init();
   Notificacoes.init();
   AuthAdmin.init();
