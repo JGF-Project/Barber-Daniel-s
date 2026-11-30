@@ -2734,13 +2734,24 @@ input[type="datetime-local"] {
 /* Horário especial por período (painel > Horários) */
 .especial-linha {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(10.5rem, 100%), 1fr));
   gap: var(--espaco-2);
 }
 
-.especial-linha input {
-  width: 100%;
+/* iPhone: campo de data/hora nativo tem largura própria e vazava pra fora do cartão */
+.especial-linha > * {
   min-width: 0;
+}
+
+.especial-linha input {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  -webkit-appearance: none;
+  appearance: none;
+  text-align: left;
 }
 
 .alternador--quebra {

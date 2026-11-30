@@ -1687,13 +1687,25 @@ const HorariosEspeciais = {
 
   init() {
     $('#form-horario-especial').addEventListener('submit', (e) => this.adicionar(e));
+    // Escolheu a data inicial depois da final: a final acompanha (senão dá "data final antes da inicial")
+    $('#especial-inicio').addEventListener('change', () => {
+      if ($('#especial-fim').value < $('#especial-inicio').value) $('#especial-fim').value = $('#especial-inicio').value;
+    });
   },
 
   popularSeletor(barbeiros) {
     this.barbeiros = barbeiros || [];
     $('#especial-barbeiro').innerHTML = '<option value="">Todos os barbeiros</option>'
       + this.barbeiros.map((b) => `<option value="${b.id}">${escaparHtml(b.nome)}</option>`).join('');
+    this.padraoDatas();
     this.carregar();
+  },
+
+  /** Datas já preenchidas com hoje (no iPhone um campo de data vazio aparece como uma caixa em branco). */
+  padraoDatas() {
+    const hoje = partesNoFuso(new Date()).ymd;
+    if (!$('#especial-inicio').value) $('#especial-inicio').value = hoje;
+    if (!$('#especial-fim').value) $('#especial-fim').value = hoje;
   },
 
   dmy: (ymd) => ymd.split('-').reverse().join('/'),
@@ -1767,6 +1779,7 @@ const HorariosEspeciais = {
     if (error) return feedback('Não foi possível criar o horário especial.', 'erro');
 
     evento.target.reset();
+    this.padraoDatas();
     evento.target.closest('details').open = false;
     feedback(`Horário especial criado: ${this.dmy(ini)} a ${this.dmy(fim)}, das ${abre} às ${fecha}.`);
     this.carregar();
