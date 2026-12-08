@@ -21,6 +21,7 @@ const AuthAdmin = {
   async init() {
     $('#form-entrar').addEventListener('submit', (e) => this.entrar(e));
     $('#botao-sair').addEventListener('click', () => sb.auth.signOut());
+    $('#botao-tentar-acesso').addEventListener('click', () => window.location.reload());
     $('#link-esqueci-senha').addEventListener('click', () => this.mostrarRecuperar());
     $('#link-voltar-entrar').addEventListener('click', () => this.mostrarLogin());
     $('#form-recuperar').addEventListener('submit', (e) => this.recuperarSenha(e));
@@ -101,8 +102,11 @@ const AuthAdmin = {
     const painel = $('#painel-admin');
     const semAcesso = $('#sem-acesso');
     const usuario = $('#area-usuario');
+    const falhaAcesso = $('#falha-acesso');
+    falhaAcesso.hidden = true;
 
     if (!Estado.sessao) {
+      this.liberadoPara = null;
       login.hidden = false;
       painel.hidden = true;
       semAcesso.hidden = true;
@@ -113,11 +117,31 @@ const AuthAdmin = {
     // Admin é por barbearia: a mesma conta pode administrar várias unidades.
     // Aqui só decidimos o que mostrar — quem garante de verdade é a RLS,
     // que usa essa mesma função nas policies.
-    const [{ data: ehAdmin }, { data: meuBarbeiro }, { data: perfil }] = await Promise.all([
+    const usuarioId = Estado.sessao.user.id;
+    const [{ data: ehAdmin, error: erroAdmin }, { data: meuBarbeiro, error: erroBarbeiro }, { data: perfil }] = await Promise.all([
       sb.rpc('sou_admin_de', { p_barbearia: BARBEARIA_ID }),
       sb.rpc('meu_barbeiro', { p_barbearia: BARBEARIA_ID }),
-      sb.from('perfis').select('nome').eq('id', Estado.sessao.user.id).maybeSingle(),
+      sb.from('perfis').select('nome').eq('id', usuarioId).maybeSingle(),
     ]);
+
+    // Falha na consulta (internet voltando, token vencendo) não é "sem acesso".
+    // Sem conseguir renovar o token, o supabase-js manda a chave anônima e o
+    // banco responde false SEM erro — por isso também conferimos a sessão.
+    const negado = ehAdmin !== true && !meuBarbeiro;
+    const falhou = Boolean(erroAdmin || erroBarbeiro) || (negado && !(await sb.auth.getSession()).data.session);
+    if (Estado.sessao?.user.id !== usuarioId) return; // saiu/trocou de conta no meio
+    if (falhou || negado) {
+      // Painel já liberado pra esta conta: fica como está (a RLS protege os dados)
+      if (this.liberadoPara === usuarioId) return;
+      if (falhou) {
+        login.hidden = true;
+        painel.hidden = true;
+        semAcesso.hidden = true;
+        falhaAcesso.hidden = false;
+        return;
+      }
+    }
+    this.liberadoPara = negado ? null : usuarioId;
 
     Estado.ehAdmin = ehAdmin === true;
     Estado.meuBarbeiro = Estado.ehAdmin ? null : meuBarbeiro || null;

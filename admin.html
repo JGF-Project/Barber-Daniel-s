@@ -400,6 +400,13 @@
       </div><!-- /painel-layout -->
     </div>
 
+    <!-- Não deu pra verificar o acesso (conexão), diferente de não ter acesso -->
+    <section class="auth vidro" id="falha-acesso" hidden>
+      <h1 class="secao__titulo">Sem <em>conexão.</em></h1>
+      <p class="app-aviso-passo">Não foi possível verificar seu acesso agora. Confira a internet e tente de novo.</p>
+      <button class="botao botao--primario" type="button" id="botao-tentar-acesso">Tentar de novo</button>
+    </section>
+
     <!-- Mensagem para usuário logado que NÃO é admin -->
     <section class="auth vidro" id="sem-acesso" hidden>
       <h1 class="secao__titulo">Acesso <em>restrito.</em></h1>
@@ -598,6 +605,6 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="js/supabase.js?v=5"></script>
   <script src="js/slots.js?v=6"></script>
-  <script src="js/admin.js?v=49"></script>
+  <script src="js/admin.js?v=50"></script>
 </body>
 </html>
