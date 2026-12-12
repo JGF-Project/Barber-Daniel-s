@@ -107,7 +107,7 @@ function escaparHtml(texto) {
 /**
  * Resumo dos serviços de um agendamento (que agora pode ter vários, via
  * a junção agendamento_servicos). Retorna { nomes, total, itens }.
- * Espera o embed: agendamento_servicos(servicos(nome, preco_centavos)).
+ * Espera o embed: agendamento_servicos(preco_centavos, servicos(nome)).
  */
 /**
  * Valor cobrado NO ATENDIMENTO, em centavos.
@@ -122,9 +122,11 @@ function valorCobrado(agendamento) {
 }
 
 function servicosResumo(agendamento) {
+  // Vale o preço congelado no agendamento (x.preco_centavos), NÃO o preço atual
+  // do serviço: mudar o preço de um serviço não pode reescrever o histórico.
   const itens = (agendamento.agendamento_servicos || [])
-    .map((x) => x.servicos)
-    .filter(Boolean);
+    .filter((x) => x.servicos)
+    .map((x) => ({ ...x.servicos, preco_centavos: x.preco_centavos ?? x.servicos.preco_centavos }));
   return {
     nomes: itens.map((s) => s.nome).join(' + ') || 'Serviço',
     total: itens.reduce((soma, s) => soma + (s.preco_centavos || 0), 0),

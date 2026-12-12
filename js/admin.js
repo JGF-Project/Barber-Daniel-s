@@ -581,7 +581,7 @@ const Agenda = {
 
     const [agendamentosRes, horarioRes, bloqueiosRes] = await Promise.all([
       sb.from('agendamentos')
-        .select('id, inicio, fim, status, via_assinatura, valor_centavos, cliente_id, cliente_nome, cliente_celular, agendamento_servicos(servicos(nome, preco_centavos)), perfis(nome, celular)')
+        .select('id, inicio, fim, status, via_assinatura, valor_centavos, cliente_id, cliente_nome, cliente_celular, agendamento_servicos(preco_centavos, servicos(nome)), perfis(nome, celular)')
         .eq('barbearia_id', BARBEARIA_ID)
         .eq('barbeiro_id', barbeiroId)
         // cancelado e falta liberam o horário pro banco (só 'confirmado' conta
@@ -716,7 +716,7 @@ const Agenda = {
     const fimSemana = new Date(inicioSemana.getTime() + 7 * 86400000);
 
     const { data, error } = await sb.from('agendamentos')
-      .select('inicio, via_assinatura, valor_centavos, agendamento_servicos(servicos(preco_centavos))')
+      .select('inicio, via_assinatura, valor_centavos, agendamento_servicos(preco_centavos, servicos(nome))')
       .eq('barbearia_id', BARBEARIA_ID)
       .eq('barbeiro_id', barbeiroId)
       .neq('status', 'cancelado')
@@ -2135,7 +2135,7 @@ const Relatorios = {
     const buscaAnterior = comPeriodo ? Promise.resolve({ data: [] }) : (() => {
       const prevInicio = this.inicioMesAnterior();
       const prevFim = new Date(prevInicio.getTime() + (Date.now() - inicio.getTime()));
-      return consulta(prevInicio, prevFim, 'status, via_assinatura, valor_centavos, agendamento_servicos(servicos(preco_centavos))');
+      return consulta(prevInicio, prevFim, 'status, via_assinatura, valor_centavos, agendamento_servicos(preco_centavos, servicos(nome))');
     })();
 
     // A mensalidade é receita do MÊS, não da visita. Só entra na visão de mês
@@ -2160,7 +2160,7 @@ const Relatorios = {
       : Promise.resolve({ data: null });
 
     const [atual, anterior, assinantes, comissaoRes, pagas] = await Promise.all([
-      consulta(inicio, fim, 'status, inicio, via_assinatura, valor_centavos, agendamento_servicos(servicos(nome, preco_centavos))'),
+      consulta(inicio, fim, 'status, inicio, via_assinatura, valor_centavos, agendamento_servicos(preco_centavos, servicos(nome))'),
       buscaAnterior,
       buscaAssinantes,
       buscaComissao,
