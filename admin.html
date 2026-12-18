@@ -63,7 +63,13 @@
   <main id="conteudo" class="container app-principal">
 
     <!-- ============ LOGIN DO ADMIN ============ -->
-    <section class="auth vidro" id="area-auth" aria-label="Entrar no painel">
+    <!-- Tela inicial: o login só aparece quando se sabe que não há sessão salva.
+         Antes disso o Daniel tocava em "Entrar" com os campos vazios. -->
+    <section class="auth vidro" id="verificando-acesso" aria-live="polite">
+      <h1 class="secao__titulo">Verificando <em>acesso…</em></h1>
+    </section>
+
+    <section class="auth vidro" id="area-auth" aria-label="Entrar no painel" hidden>
       <header class="app-titulo app-titulo--auth">
         <p class="secao__etiqueta">Área restrita</p>
         <h1 class="secao__titulo">Painel do <em>barbeiro.</em></h1>
@@ -605,6 +611,6 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="js/supabase.js?v=6"></script>
   <script src="js/slots.js?v=6"></script>
-  <script src="js/admin.js?v=51"></script>
+  <script src="js/admin.js?v=52"></script>
 </body>
 </html>

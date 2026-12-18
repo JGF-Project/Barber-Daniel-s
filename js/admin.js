@@ -38,22 +38,33 @@ const AuthAdmin = {
 
   async entrar(evento) {
     evento.preventDefault();
+    const erroEl = $('#erro-auth');
+    const email = $('#entrar-email').value.trim();
+    const senha = $('#entrar-senha').value;
+    // O form é novalidate: sem isso, campo vazio ia pro servidor e voltava
+    // como "Email ou senha incorretos".
+    if (!email || !senha) {
+      erroEl.textContent = 'Digite seu email e sua senha.';
+      erroEl.hidden = false;
+      return;
+    }
+
     const botao = $('button[type="submit"]', evento.target);
     botao.classList.add('carregando');
     botao.disabled = true;
-    $('#erro-auth').hidden = true;
+    erroEl.hidden = true;
 
-    const { error } = await sb.auth.signInWithPassword({
-      email: $('#entrar-email').value.trim(),
-      password: $('#entrar-senha').value,
-    });
+    const { error } = await sb.auth.signInWithPassword({ email, password: senha });
 
     botao.classList.remove('carregando');
     botao.disabled = false;
 
     if (error) {
-      $('#erro-auth').textContent = 'Email ou senha incorretos.';
-      $('#erro-auth').hidden = false;
+      // 400 = credencial errada. Sem internet (status 0), 429 e 5xx não são culpa da senha.
+      erroEl.textContent = error.status === 400
+        ? 'Email ou senha incorretos.'
+        : 'Não deu para entrar agora. Confira a internet e tente de novo.';
+      erroEl.hidden = false;
     }
   },
 
@@ -96,8 +107,17 @@ const AuthAdmin = {
     evento.target.reset();
   },
 
-  /** Decide qual tela mostrar: login, painel ou "sem acesso" */
+  /** Decide qual tela mostrar e tira o "Verificando acesso…" da frente */
   async avaliarAcesso() {
+    try {
+      await this.decidirTela();
+    } finally {
+      $('#verificando-acesso').hidden = true;
+    }
+  },
+
+  /** Login, painel, "sem acesso" ou "sem conexão" */
+  async decidirTela() {
     const login = $('#area-auth');
     const painel = $('#painel-admin');
     const semAcesso = $('#sem-acesso');
@@ -107,10 +127,17 @@ const AuthAdmin = {
 
     if (!Estado.sessao) {
       this.liberadoPara = null;
-      login.hidden = false;
       painel.hidden = true;
       semAcesso.hidden = true;
       usuario.hidden = true;
+      // Sessão ainda guardada no aparelho, mas o supabase-js não conseguiu
+      // renová-la (internet oscilando): NÃO é "deslogado". Ele tenta de novo
+      // sozinho (a cada 30s e ao voltar pro app) e o painel abre quando conseguir.
+      // Sessão inválida de verdade é apagada por ele, e aí cai no login.
+      let guardada = false;
+      try { guardada = Boolean(localStorage.getItem('sb-barberdaniels-admin')); } catch { /* sem storage */ }
+      login.hidden = guardada;
+      falhaAcesso.hidden = !guardada;
       return;
     }
 
